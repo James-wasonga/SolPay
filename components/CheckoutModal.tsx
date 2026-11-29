@@ -49,6 +49,7 @@ export function CheckoutModal({
   const [showQR, setShowQR] = useState(false);
   const [usdPrice, setUsdPrice] = useState<number>(0);
   const pollingRef = useRef<NodeJS.Timeout | null>(null);
+  const timeoutRef = useRef<NodeJS.Timeout | null>(null);
   const confettiRef = useRef<(() => void) | null>(null);
   const tokenInfo = getToken(token);
 
@@ -74,13 +75,17 @@ export function CheckoutModal({
       .catch(() => {});
   }, [isOpen, token]);
 
-  // Cleanup polling on unmount
+  // Cleanup polling and timeout on unmount
   useEffect(() => {
-    return () => { if (pollingRef.current) clearInterval(pollingRef.current); };
+    return () => {
+      if (pollingRef.current) clearInterval(pollingRef.current);
+      if (timeoutRef.current) clearTimeout(timeoutRef.current);
+    };
   }, []);
 
   const reset = useCallback(() => {
     if (pollingRef.current) clearInterval(pollingRef.current);
+    if (timeoutRef.current) clearTimeout(timeoutRef.current);
     setStatus('idle');
     setSignature('');
     setErrorMsg('');
@@ -131,6 +136,9 @@ export function CheckoutModal({
           const { confirmed } = await verifyRes.json();
           if (confirmed) {
             clearInterval(pollingRef.current!);
+            pollingRef.current = null;
+            if (timeoutRef.current) clearTimeout(timeoutRef.current);
+            timeoutRef.current = null;
             setStatus('success');
             confettiRef.current?.();
             onSuccess?.(sig);
@@ -138,10 +146,11 @@ export function CheckoutModal({
         } catch {}
       }, 2000);
 
-      // Timeout after 90 seconds
-      setTimeout(() => {
+      // Timeout after 90 seconds — only fires if polling never confirmed
+      timeoutRef.current = setTimeout(() => {
         if (pollingRef.current) {
           clearInterval(pollingRef.current);
+          pollingRef.current = null;
           setStatus('error');
           setErrorMsg('Transaction confirmation timed out. Check Solana Explorer.');
         }

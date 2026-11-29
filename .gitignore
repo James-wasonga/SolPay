@@ -43,3 +43,6 @@ Thumbs.db
 AGENTS.md
 .cursorrules
 .aider*
+
+tsconfig.tsbuildinfo
+*.tsbuildinfo
