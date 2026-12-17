@@ -4,8 +4,9 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import { useWallet } from '@solana/wallet-adapter-react';
 import { useWalletModal } from '@solana/wallet-adapter-react-ui';
 import { Transaction, PublicKey } from '@solana/web3.js';
-import { connection, explorerUrl, shortenAddress } from '@/lib/solana';
+import { connection, explorerUrl, shortenAddress, NETWORK } from '@/lib/solana';
 import { getToken } from '@/lib/tokens';
+import { MINTS } from '@/lib/spl';
 import { QRCodeSVG } from 'qrcode.react';
 
 interface CheckoutModalProps {
@@ -188,6 +189,16 @@ export function CheckoutModal({
 
   if (!isOpen) return null;
 
+  // Solana Pay URL: SPL tokens must name their mint, otherwise wallets treat
+  // the amount as SOL. Native SOL omits spl-token entirely.
+  const splMint = token === 'SOL' ? null : MINTS[NETWORK]?.[token];
+  const solanaPayUrl =
+    `solana:${merchantWallet}?amount=${amount}` +
+    (splMint ? `&spl-token=${splMint}` : '') +
+    `&label=${encodeURIComponent(label)}` +
+    `&message=${encodeURIComponent('Payment via SolPay')}` +
+    `&memo=${encodeURIComponent(label)}`;
+
   const usdValue = usdPrice > 0 ? (amount * usdPrice).toFixed(2) : null;
 
   return (
@@ -292,7 +303,7 @@ export function CheckoutModal({
                 style={{ background: 'white' }}
               >
                 <QRCodeSVG
-                  value={`solana:${merchantWallet}?amount=${amount}&spl-token=&label=${encodeURIComponent(label)}&message=${encodeURIComponent('Payment via SolPay')}&memo=${encodeURIComponent(label)}`}
+                  value={solanaPayUrl}
                   size={200}
                   bgColor="white"
                   fgColor="#080C14"
