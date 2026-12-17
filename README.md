@@ -118,13 +118,11 @@ solpay/
 │       ├── create-transaction/
 │       │   └── route.ts                  # Builds unsigned SOL + real SPL token transactions
 │       ├── verify-transaction/
-│       │   └── route.ts                  # Polls Solana confirmation, writes to Supabase
+│       │   └── route.ts                  # Checks the payment on-chain, writes to Supabase, fires webhook
 │       ├── transactions/
 │       │   └── route.ts                  # Dashboard data from Supabase
-│       ├── prices/
-│       │   └── route.ts                  # CoinGecko USD price proxy
-│       └── webhook/
-│           └── route.ts                  # HMAC-SHA256 signed payment webhooks
+│       └── prices/
+│           └── route.ts                  # CoinGecko USD price proxy
 ├── components/
 │   ├── CheckoutModal.tsx                 # Full checkout UI (wallet + QR + polling + confetti)
 │   ├── SolPayButton.tsx                  # Embeddable payment button component
@@ -134,7 +132,8 @@ solpay/
 │   ├── solana.ts                         # RPC connection, helpers, lastValidBlockHeight fix
 │   ├── db.ts                             # Supabase client + typed queries (replaces transactions.ts)
 │   ├── spl.ts                            # Real SPL token ATA transfers (USDC, BONK)
-│   ├── webhook.ts                        # HMAC-SHA256 signing and verification
+│   ├── webhook.ts                        # HMAC-SHA256 signing, verification and delivery
+│   ├── verifyPayment.ts                  # Checks a tx really paid the merchant the expected amount
 │   ├── tokens.ts                         # Token configs (SOL, USDC, BONK)
 │   └── prices.ts                         # CoinGecko price fetch + USD formatter
 ├── programs/

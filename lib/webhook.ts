@@ -65,3 +65,44 @@ export function verifyWebhookSignature(
     return false; // mismatched buffer lengths = invalid sig
   }
 }
+
+export interface PaymentWebhookPayload {
+  signature:  string;
+  amount:     number;
+  token:      string;
+  fromWallet: string;
+  toWallet:   string;
+  label:      string;
+  orderId:    string | null;
+  timestamp:  number;
+}
+
+/**
+ * POST a signed payment-confirmed event to MERCHANT_WEBHOOK_URL (if set).
+ * Called server-side only after the payment has been verified on-chain.
+ * Never throws: delivery failures are logged, not surfaced to the buyer.
+ */
+export async function deliverPaymentWebhook(
+  payload: PaymentWebhookPayload
+): Promise<void> {
+  const webhookUrl = process.env.MERCHANT_WEBHOOK_URL;
+  if (!webhookUrl) return;
+
+  const body = JSON.stringify(payload);
+  const ts   = Math.floor(Date.now() / 1000);
+  try {
+    const res = await fetch(webhookUrl, {
+      method:  'POST',
+      headers: {
+        'Content-Type':       'application/json',
+        'x-solpay-signature': signWebhookPayload(body, ts),
+        'x-solpay-timestamp': String(ts),
+      },
+      body,
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (!res.ok) console.error('[Webhook] Delivery failed:', res.status);
+  } catch (err) {
+    console.error('[Webhook] Delivery error:', err);
+  }
+}

@@ -46,7 +46,8 @@ const DEV_STORE: TxRecord[] = [
   },
 ];
 
-export async function insertTx(tx: TxRecord): Promise<void> {
+/** Inserts a transaction. Returns false if the signature was already recorded or the insert failed. */
+export async function insertTx(tx: TxRecord): Promise<boolean> {
   if (supabase) {
     const { error } = await supabase.from('transactions').insert({
       signature:   tx.signature,
@@ -59,14 +60,20 @@ export async function insertTx(tx: TxRecord): Promise<void> {
       label:       tx.label ?? null,
       order_id:    tx.order_id ?? null,
     });
-    if (error) console.error('[DB] insertTx error:', error.message);
-  } else {
-    DEV_STORE.unshift({
-      ...tx,
-      id:         tx.signature.slice(0, 16),
-      created_at: new Date().toISOString(),
-    });
+    if (error) {
+      // 23505 = unique_violation: signature already recorded
+      if (error.code !== '23505') console.error('[DB] insertTx error:', error.message);
+      return false;
+    }
+    return true;
   }
+  if (DEV_STORE.some((t) => t.signature === tx.signature)) return false;
+  DEV_STORE.unshift({
+    ...tx,
+    id:         tx.signature.slice(0, 16),
+    created_at: new Date().toISOString(),
+  });
+  return true;
 }
 
 export async function getAllTx(): Promise<TxRecord[]> {

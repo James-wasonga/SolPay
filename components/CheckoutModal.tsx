@@ -131,9 +131,29 @@ export function CheckoutModal({
           const verifyRes = await fetch('/api/verify-transaction', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ signature: sig }),
+            body: JSON.stringify({
+              signature:  sig,
+              amount,
+              token,
+              fromWallet: publicKey.toString(),
+              toWallet:   merchantWallet,
+              label,
+            }),
           });
-          const { confirmed } = await verifyRes.json();
+          const { confirmed, status: txStatus } = await verifyRes.json();
+          if (txStatus === 'failed' || txStatus === 'mismatch') {
+            clearInterval(pollingRef.current!);
+            pollingRef.current = null;
+            if (timeoutRef.current) clearTimeout(timeoutRef.current);
+            timeoutRef.current = null;
+            setStatus('error');
+            setErrorMsg(
+              txStatus === 'failed'
+                ? 'Transaction failed on-chain. Check Solana Explorer.'
+                : 'Transaction does not match this payment.'
+            );
+            return;
+          }
           if (confirmed) {
             clearInterval(pollingRef.current!);
             pollingRef.current = null;
@@ -164,7 +184,7 @@ export function CheckoutModal({
         setErrorMsg(msg);
       }
     }
-  }, [connected, publicKey, merchantWallet, amount, token, sendTransaction, onSuccess, setVisible]);
+  }, [connected, publicKey, merchantWallet, amount, token, label, sendTransaction, onSuccess, setVisible]);
 
   if (!isOpen) return null;
 
