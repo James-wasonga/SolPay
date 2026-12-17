@@ -1,5 +1,5 @@
 import { Keypair, ParsedTransactionWithMeta } from '@solana/web3.js';
-import { checkPayment, ExpectedPayment } from '../lib/verifyPayment';
+import { checkPayment, getPayer, ExpectedPayment } from '../lib/verifyPayment';
 import { MINTS } from '../lib/spl';
 
 const buyer    = Keypair.generate().publicKey;
@@ -93,5 +93,43 @@ describe('checkPayment — SPL', () => {
 
   test('rejects SOL claimed as USDC', () => {
     expect(checkPayment(solTx(10_000_000_000 - 5000), usdc(10), 'devnet')).toBe('mismatch');
+  });
+});
+
+describe('checkPayment — QR (Solana Pay reference)', () => {
+  const reference = Keypair.generate().publicKey;
+
+  function qrTx(lamportsToMerchant: number, ref = reference): ParsedTransactionWithMeta {
+    const tx = solTx(lamportsToMerchant);
+    const keys = tx.transaction.message.accountKeys as unknown as object[];
+    keys.push({ pubkey: ref, signer: false, writable: false });
+    tx.meta!.preBalances.push(0);
+    tx.meta!.postBalances.push(0);
+    return tx;
+  }
+
+  const qr = (amount: number): ExpectedPayment => ({
+    toWallet: merchant.toBase58(), amount, token: 'SOL', reference: reference.toBase58(),
+  });
+
+  test('accepts a matching payment without a known buyer', () => {
+    expect(checkPayment(qrTx(500_000_000), qr(0.5), 'devnet')).toBe('ok');
+  });
+
+  test('uses the fee payer as the buyer', () => {
+    expect(getPayer(qrTx(500_000_000))).toBe(buyer.toBase58());
+  });
+
+  test('rejects a transaction without the reference', () => {
+    expect(checkPayment(solTx(500_000_000), qr(0.5), 'devnet')).toBe('mismatch');
+  });
+
+  test('rejects a different reference', () => {
+    const tx = qrTx(500_000_000, Keypair.generate().publicKey);
+    expect(checkPayment(tx, qr(0.5), 'devnet')).toBe('mismatch');
+  });
+
+  test('rejects an underpayment', () => {
+    expect(checkPayment(qrTx(100_000_000), qr(0.5), 'devnet')).toBe('mismatch');
   });
 });

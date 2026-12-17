@@ -3,7 +3,7 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { useWallet } from '@solana/wallet-adapter-react';
 import { useWalletModal } from '@solana/wallet-adapter-react-ui';
-import { Transaction, PublicKey } from '@solana/web3.js';
+import { Transaction, PublicKey, Keypair } from '@solana/web3.js';
 import { connection, explorerUrl, shortenAddress, NETWORK } from '@/lib/solana';
 import { getToken } from '@/lib/tokens';
 import { MINTS } from '@/lib/spl';
@@ -52,6 +52,12 @@ export function CheckoutModal({
   const pollingRef = useRef<NodeJS.Timeout | null>(null);
   const timeoutRef = useRef<NodeJS.Timeout | null>(null);
   const confettiRef = useRef<(() => void) | null>(null);
+  // Solana Pay reference: a random public key added to the QR payment so the
+  // server can find the buyer's transaction. New one per checkout attempt.
+  const [reference, setReference] = useState(() => Keypair.generate().publicKey.toBase58());
+  // Kept in a ref so an inline onSuccess prop doesn't restart QR polling each render.
+  const onSuccessRef = useRef(onSuccess);
+  onSuccessRef.current = onSuccess;
   const tokenInfo = getToken(token);
 
   // Load confetti dynamically
@@ -91,7 +97,58 @@ export function CheckoutModal({
     setSignature('');
     setErrorMsg('');
     setShowQR(false);
+    setReference(Keypair.generate().publicKey.toBase58());
   }, []);
+
+  // QR flow: poll for a transaction carrying our reference while the QR is
+  // shown, then keep polling through confirmation.
+  const qrWatching = isOpen && showQR && (status === 'idle' || status === 'confirming');
+  useEffect(() => {
+    if (!qrWatching) return;
+    let stopped = false;
+    const id = setInterval(async () => {
+      try {
+        const res = await fetch('/api/verify-transaction', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            reference,
+            amount,
+            token,
+            toWallet: merchantWallet,
+            label,
+          }),
+        });
+        const data = await res.json();
+        if (stopped) return;
+        if (data.signature) setSignature(data.signature);
+        if (data.status === 'failed' || data.status === 'mismatch') {
+          stopped = true;
+          clearInterval(id);
+          setStatus('error');
+          setErrorMsg(
+            data.status === 'failed'
+              ? 'Transaction failed on-chain. Check Solana Explorer.'
+              : 'Transaction does not match this payment.'
+          );
+          return;
+        }
+        if (data.confirmed) {
+          stopped = true;
+          clearInterval(id);
+          setStatus('success');
+          confettiRef.current?.();
+          onSuccessRef.current?.(data.signature);
+        } else if (data.signature) {
+          setStatus('confirming'); // scanned and sent, waiting for confirmation
+        }
+      } catch {}
+    }, 2500);
+    return () => {
+      stopped = true;
+      clearInterval(id);
+    };
+  }, [qrWatching, reference, amount, token, merchantWallet, label]);
 
   const handleClose = useCallback(() => {
     if (status === 'confirming' || status === 'signing') return;
@@ -195,6 +252,7 @@ export function CheckoutModal({
   const solanaPayUrl =
     `solana:${merchantWallet}?amount=${amount}` +
     (splMint ? `&spl-token=${splMint}` : '') +
+    `&reference=${reference}` +
     `&label=${encodeURIComponent(label)}` +
     `&message=${encodeURIComponent('Payment via SolPay')}` +
     `&memo=${encodeURIComponent(label)}`;
@@ -314,6 +372,10 @@ export function CheckoutModal({
                 <p className="text-sm font-medium">Scan with Phantom mobile</p>
                 <p className="text-xs" style={{ color: 'var(--sol-muted)' }}>Open Phantom → tap the scan icon → point at QR</p>
                 <a href="https://phantom.app" target="_blank" rel="noopener noreferrer" className="text-xs underline" style={{ color: 'var(--sol-blue)' }}>Get Phantom mobile →</a>
+                <p className="text-xs flex items-center justify-center gap-2 pt-2" style={{ color: 'var(--sol-muted)' }}>
+                  <span className="w-2 h-2 rounded-full animate-pulse" style={{ background: '#14F195' }} />
+                  Waiting for payment…
+                </p>
               </div>
             </div>
           )}
