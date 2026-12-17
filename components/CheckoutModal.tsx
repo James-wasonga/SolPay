@@ -4,8 +4,9 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import { useWallet } from '@solana/wallet-adapter-react';
 import { useWalletModal } from '@solana/wallet-adapter-react-ui';
 import { Transaction, PublicKey } from '@solana/web3.js';
-import { connection, explorerUrl, shortenAddress } from '@/lib/solana';
+import { connection, explorerUrl, shortenAddress, NETWORK } from '@/lib/solana';
 import { getToken } from '@/lib/tokens';
+import { MINTS } from '@/lib/spl';
 import { QRCodeSVG } from 'qrcode.react';
 
 interface CheckoutModalProps {
@@ -131,9 +132,29 @@ export function CheckoutModal({
           const verifyRes = await fetch('/api/verify-transaction', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ signature: sig }),
+            body: JSON.stringify({
+              signature:  sig,
+              amount,
+              token,
+              fromWallet: publicKey.toString(),
+              toWallet:   merchantWallet,
+              label,
+            }),
           });
-          const { confirmed } = await verifyRes.json();
+          const { confirmed, status: txStatus } = await verifyRes.json();
+          if (txStatus === 'failed' || txStatus === 'mismatch') {
+            clearInterval(pollingRef.current!);
+            pollingRef.current = null;
+            if (timeoutRef.current) clearTimeout(timeoutRef.current);
+            timeoutRef.current = null;
+            setStatus('error');
+            setErrorMsg(
+              txStatus === 'failed'
+                ? 'Transaction failed on-chain. Check Solana Explorer.'
+                : 'Transaction does not match this payment.'
+            );
+            return;
+          }
           if (confirmed) {
             clearInterval(pollingRef.current!);
             pollingRef.current = null;
@@ -164,9 +185,19 @@ export function CheckoutModal({
         setErrorMsg(msg);
       }
     }
-  }, [connected, publicKey, merchantWallet, amount, token, sendTransaction, onSuccess, setVisible]);
+  }, [connected, publicKey, merchantWallet, amount, token, label, sendTransaction, onSuccess, setVisible]);
 
   if (!isOpen) return null;
+
+  // Solana Pay URL: SPL tokens must name their mint, otherwise wallets treat
+  // the amount as SOL. Native SOL omits spl-token entirely.
+  const splMint = token === 'SOL' ? null : MINTS[NETWORK]?.[token];
+  const solanaPayUrl =
+    `solana:${merchantWallet}?amount=${amount}` +
+    (splMint ? `&spl-token=${splMint}` : '') +
+    `&label=${encodeURIComponent(label)}` +
+    `&message=${encodeURIComponent('Payment via SolPay')}` +
+    `&memo=${encodeURIComponent(label)}`;
 
   const usdValue = usdPrice > 0 ? (amount * usdPrice).toFixed(2) : null;
 
@@ -272,7 +303,7 @@ export function CheckoutModal({
                 style={{ background: 'white' }}
               >
                 <QRCodeSVG
-                  value={`solana:${merchantWallet}?amount=${amount}&spl-token=&label=${encodeURIComponent(label)}&message=${encodeURIComponent('Payment via SolPay')}&memo=${encodeURIComponent(label)}`}
+                  value={solanaPayUrl}
                   size={200}
                   bgColor="white"
                   fgColor="#080C14"
