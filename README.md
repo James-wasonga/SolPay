@@ -1,4 +1,4 @@
-# SolPay — The Stripe for Solana 💜
+# SolPay - The Stripe for Solana 💜
 
 > Accept SOL, USDC, and SPL token payments on any website in under 5 minutes.
 > Built for payments in Solana Ecosystem.
@@ -44,7 +44,7 @@ Developers can integrate SolPay into an existing website and let SolPay handle t
 
 ## 🚀 Quick Setup
 
-### Step 1 — Install dependencies
+### Step 1 - Install dependencies
 
 ```bash
 cd solpay
@@ -54,7 +54,7 @@ cd solpay
 npm install
 ```
 
-### Step 2 — Create your environment file
+### Step 2 - Create your environment file
 
 ```bash
 cp .env.example .env.local
